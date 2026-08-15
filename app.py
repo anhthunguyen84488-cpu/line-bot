@@ -7,8 +7,8 @@ import base64
 
 app = Flask(__name__)
 
-CHANNEL_ACCESS_TOKEN = os.getenv("CHANNEL_ACCESS_TOKEN")
 CHANNEL_SECRET = os.getenv("CHANNEL_SECRET")
+APPS_SCRIPT_URL = os.getenv("APPS_SCRIPT_URL")
 
 
 @app.route("/")
@@ -18,12 +18,16 @@ def home():
 
 @app.route("/callback", methods=["POST"])
 def callback():
-    body = request.get_data(as_text=True)
+    body = request.get_data()
     signature = request.headers.get("X-Line-Signature", "")
+
+    # Kiểm tra chữ ký từ LINE
+    if not CHANNEL_SECRET:
+        return "CHANNEL_SECRET is missing", 500
 
     hash_value = hmac.new(
         CHANNEL_SECRET.encode("utf-8"),
-        body.encode("utf-8"),
+        body,
         hashlib.sha256
     ).digest()
 
@@ -32,32 +36,22 @@ def callback():
     if not hmac.compare_digest(signature, expected_signature):
         return "Invalid signature", 400
 
-    data = request.json
+    # Chuyển nguyên webhook của LINE sang Google Apps Script cũ
+    if not APPS_SCRIPT_URL:
+        return "APPS_SCRIPT_URL is missing", 500
 
-    for event in data.get("events", []):
-        if event.get("type") == "message":
-            reply_token = event["replyToken"]
+    response = requests.post(
+        APPS_SCRIPT_URL,
+        data=body,
+        headers={
+            "Content-Type": "application/json"
+        },
+        timeout=15
+    )
 
-            headers = {
-                "Authorization": f"Bearer {CHANNEL_ACCESS_TOKEN}",
-                "Content-Type": "application/json"
-            }
-
-            message = {
-                "replyToken": reply_token,
-                "messages": [
-                    {
-                        "type": "text",
-                        "text": "Xin chào! 👋"
-                    }
-                ]
-            }
-
-            requests.post(
-                "https://api.line.me/v2/bot/message/reply",
-                headers=headers,
-                json=message
-            )
+    # Apps Script phải trả HTTP 200
+    if response.status_code != 200:
+        return "Apps Script error: " + str(response.status_code), 502
 
     return "OK", 200
 
