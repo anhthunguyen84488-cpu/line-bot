@@ -46,7 +46,7 @@ def callback():
         headers={
             "Content-Type": "application/json"
         },
-        timeout=15
+        timeout=60
     )
 
     # Apps Script phải trả HTTP 200
