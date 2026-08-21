@@ -4,6 +4,7 @@ import os
 import hmac
 import hashlib
 import base64
+import threading
 
 app = Flask(__name__)
 
@@ -14,6 +15,23 @@ APPS_SCRIPT_URL = os.getenv("APPS_SCRIPT_URL")
 @app.route("/")
 def home():
     return "LINE Bot is running!"
+
+
+def forward_to_apps_script(body):
+    try:
+        response = requests.post(
+            APPS_SCRIPT_URL,
+            data=body,
+            headers={
+                "Content-Type": "application/json"
+            },
+            timeout=60
+        )
+
+        print("Apps Script status:", response.status_code)
+
+    except Exception as e:
+        print("Apps Script error:", str(e))
 
 
 @app.route("/callback", methods=["POST"])
@@ -36,23 +54,18 @@ def callback():
     if not hmac.compare_digest(signature, expected_signature):
         return "Invalid signature", 400
 
-    # Chuyển nguyên webhook của LINE sang Google Apps Script cũ
+    # Kiểm tra Apps Script URL
     if not APPS_SCRIPT_URL:
         return "APPS_SCRIPT_URL is missing", 500
 
-    response = requests.post(
-        APPS_SCRIPT_URL,
-        data=body,
-        headers={
-            "Content-Type": "application/json"
-        },
-        timeout=60
-    )
+    # Gửi sang Apps Script ở nền
+    threading.Thread(
+        target=forward_to_apps_script,
+        args=(body,),
+        daemon=True
+    ).start()
 
-    # Apps Script phải trả HTTP 200
-    if response.status_code != 200:
-        return "Apps Script error: " + str(response.status_code), 502
-
+    # Trả LINE 200 ngay
     return "OK", 200
 
 
